@@ -1,5 +1,5 @@
 import { rangeOf } from "../../jsonc/jsonc";
-import { member, members } from "../../model/model";
+import { member, members, type Field } from "../../model/model";
 import { rule } from "../util";
 import type { Pass } from "../rule";
 import { isApplicationScoped } from "./app-scope";
@@ -31,6 +31,40 @@ A leading "-" removes an extension something else added; "@version" pins one.`,
         range: rangeOf(field.node),
         message: `"${field.value}" isn't an extension ID; IDs look like "publisher.name"`,
         help: "copy the ID from the extension's Marketplace or Open VSX page",
+        docsUrl: DOCS,
+      });
+    }
+  },
+});
+
+export const duplicateExtension = rule({
+  id: "vscode/duplicate-extension",
+  description: "Extension is listed more than once",
+  explain: `The Dev Containers extension keeps only the last entry for each extension ID,
+so an earlier one, and any "@version" it pins, is silently dropped.
+
+It compares IDs case-sensitively, though VS Code doesn't. Entries that differ only in
+case are both kept: both get installed, and a "-" entry in a different case removes
+nothing.
+
+    "extensions": ["golang.go@0.40.0", "golang.go"]     // the pin is dropped
+    "extensions": ["ms-python.python", "-MS-Python.Python"]   // not removed`,
+  defaultSeverity: "warning",
+  check(pass) {
+    const seen = new Map<string, { field: Field<string>; id: string }>();
+    for (const { field, entry } of extensionEntries(pass)) {
+      if (!entry) continue;
+      const id = `${entry.publisher}.${entry.name}`;
+      const earlier = seen.get(id.toLowerCase());
+      seen.set(id.toLowerCase(), { field, id });
+      if (!earlier) continue;
+      const sameCase = earlier.id === id;
+      pass.report({
+        range: rangeOf(field.node),
+        message: sameCase
+          ? `"${id}" is listed more than once; only the last entry counts`
+          : `"${field.value}" and "${earlier.field.value}" differ only in case; the Dev Containers extension treats them as different entries, so ${entry.excluded ? "the removal doesn't apply" : "both are installed"}`,
+        help: sameCase ? "keep one entry" : "use one spelling of the ID",
         docsUrl: DOCS,
       });
     }

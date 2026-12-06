@@ -150,6 +150,12 @@
     "rate": 0.015
   },
   {
+    "ruleId": "vscode/duplicate-extension",
+    "findings": 2,
+    "files": 2,
+    "rate": 0.01
+  },
+  {
     "ruleId": "vscode/ineffective-application-setting",
     "findings": 1,
     "files": 1,

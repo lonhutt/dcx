@@ -38,12 +38,21 @@ import configSchema from "../src/lintconfig/config.schema.json" with { type: "js
  * config was never trying to match.
  */
 export async function buildValidators(): Promise<void> {
+  // `uri` is only on `$schema` and secrets' `documentationUrl`; the dev container CLI
+  // doesn't check either, so it's accepted unchecked rather than pulling in ajv-formats
+  const formats = { uri: true as const };
   const ajv2019 = new Ajv2019({
     code: { source: true, esm: true },
     allErrors: true,
     strict: false,
+    formats,
   });
-  const ajv07 = new Ajv({ code: { source: true, esm: true }, allErrors: true, strict: false });
+  const ajv07 = new Ajv({
+    code: { source: true, esm: true },
+    allErrors: true,
+    strict: false,
+    formats,
+  });
 
   const base = ajv2019.compile(baseSchema);
   ajv2019.addSchema(baseSchema, "base");
@@ -90,11 +99,6 @@ export async function buildValidators(): Promise<void> {
       compose: "composeContainer",
     }).map(([label, name]) => [label, [...new Set(keysOf(definitions[name]!))].sort()]),
   );
-
-  // TODO: both schemas use `format: "uri"`, and without `ajv-formats` Ajv ignores it
-  // (it warns `unknown format "uri" ignored` at compile time). Adding it would be a
-  // fourth runtime dependency past jsonc-parser, ajv and yaml; decide before relying
-  // on format validation.
 
   const outDir = path.join(import.meta.dir, "..", "src", "schema", "generated");
   await Bun.write(
