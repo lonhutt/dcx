@@ -90,6 +90,14 @@ jobs:
       # dog-food: lint our own devcontainer.json with the binary just built
       - run: ./dist/dcx check
 
+      # the Docker image, from a musl build like the release's; runs as non-root and lints us
+      - run: |
+          mkdir -p image/amd64
+          bun build ./index.ts --compile --target=bun-linux-x64-musl --outfile image/amd64/dcx
+          docker build -t dcx:smoke -f Dockerfile image
+          test "$(docker run --rm --entrypoint id dcx:smoke -u)" != 0
+          docker run --rm -v "$PWD:/work" dcx:smoke check
+
   # The extension in a real VS Code, under a virtual display. Linux only: the suite finds
   # the server process with pgrep, and one OS is enough for the editor side.
   vscode:
@@ -352,3 +360,71 @@ jobs:
             esac
           fi
           npm publish
+
+  # The release's musl binaries as an image at ghcr.io, for amd64 and arm64. Like the other
+  # publish jobs, it skips a version that's already there.
+  publish-docker:
+    name: publish docker image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      V: ${{ needs.release.outputs.version }}
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ needs.release.outputs.version }}
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - id: exists
+        run: |
+          if docker buildx imagetools inspect "$IMAGE:$V" > /dev/null 2>&1; then
+            echo "$IMAGE:$V is already published"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.exists.outputs.done != 'true'
+        run: |
+          gh release download "v$V" -p 'dcx-linux-*-musl' -p SHA256SUMS -D release
+          (cd release && sha256sum -c --ignore-missing SHA256SUMS)
+          mkdir -p image/amd64 image/arm64
+          cp release/dcx-linux-x64-musl image/amd64/dcx
+          cp release/dcx-linux-arm64-musl image/arm64/dcx
+
+      # before buildx becomes the default builder, which wouldn't load the image into docker
+      - if: steps.exists.outputs.done != 'true'
+        run: |
+          docker build -t dcx:smoke -f Dockerfile image
+          test "$(docker run --rm --entrypoint id dcx:smoke -u)" != 0
+          docker run --rm -v "$PWD:/work" dcx:smoke check
+
+      - if: steps.exists.outputs.done != 'true'
+        uses: docker/setup-qemu-action@v4
+
+      - if: steps.exists.outputs.done != 'true'
+        uses: docker/setup-buildx-action@v4
+
+      - if: steps.exists.outputs.done != 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: image
+          file: Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          sbom: true
+          provenance: mode=max
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: |
+            ${{ env.IMAGE }}:${{ env.V }}
+            ${{ env.IMAGE }}:latest
