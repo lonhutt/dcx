@@ -1,0 +1,12 @@
+{
+  "image": "mcr.microsoft.com/devcontainers/base:1",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "golang.go@0.40.0",
+        "dbaeumer.vscode-eslint",
+        "golang.go" // want: warning: "golang.go" is listed more than once; only the last entry counts
+      ]
+    }
+  }
+}

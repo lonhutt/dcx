@@ -1,5 +1,6 @@
 import type { Rule } from "../rule";
 import {
+  duplicateExtension,
   extensionDeprecated,
   extensionNotAllowed,
   extensionNotFound,
@@ -11,6 +12,7 @@ import {
 
 export const vscodeRules: Rule[] = [
   invalidExtensionId,
+  duplicateExtension,
   extensionNotAllowed,
   extensionVersionNotAllowed,
   extensionNotFound,

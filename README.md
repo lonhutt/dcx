@@ -22,7 +22,7 @@ $ bunx @craftbuild/dcx check
 ⚠ 1 warning in 1 file
 ```
 
-There are 72 rules; [RULES.md](RULES.md) lists them all, with an explanation of each.
+There are 74 rules; [RULES.md](RULES.md) lists them all, with an explanation of each.
 
 ## Install
 

@@ -2,7 +2,7 @@
 
 Generated from the rule registry by `bun scripts/rules-doc.ts`; don't edit by hand.
 
-72 rules. Rules marked 🌐 only run with `--online`; ✎ means `--fix` can fix it.
+74 rules. Rules marked 🌐 only run with `--online`; ✎ means `--fix` can fix it.
 Change a rule's severity in `.dcx.yaml` (`rules: { <id>: off }`), or for one line with
 `// dcx-disable-next-line <id> -- <reason>`.
 
@@ -781,6 +781,7 @@ enough on its own. If not, suppress with a reason.
 
 | Rule | Default | Description |
 | --- | --- | --- |
+| [`vscode/duplicate-extension`](#vscodeduplicate-extension) | warning | Extension is listed more than once |
 | [`vscode/extension-deprecated`](#vscodeextension-deprecated) 🌐 | warning | A source reports the extension deprecated, or no longer downloadable |
 | [`vscode/extension-not-allowed`](#vscodeextension-not-allowed) | error | Extension is denied by an extensions.allowed policy |
 | [`vscode/extension-not-found`](#vscodeextension-not-found) 🌐 | error | Extension is absent from every required source |
@@ -788,6 +789,18 @@ enough on its own. If not, suppress with a reason.
 | [`vscode/extension-version-not-allowed`](#vscodeextension-version-not-allowed) | warning | Policy pins versions the requested extension does not satisfy |
 | [`vscode/ineffective-application-setting`](#vscodeineffective-application-setting) | warning | Application-scoped setting in customizations.vscode.settings, where VS Code discards it |
 | [`vscode/invalid-extension-id`](#vscodeinvalid-extension-id) | error | Extension ID is not "publisher.name" |
+
+### vscode/duplicate-extension
+
+The Dev Containers extension keeps only the last entry for each extension ID,
+so an earlier one, and any "@version" it pins, is silently dropped.
+
+It compares IDs case-sensitively, though VS Code doesn't. Entries that differ only in
+case are both kept: both get installed, and a "-" entry in a different case removes
+nothing.
+
+    "extensions": ["golang.go@0.40.0", "golang.go"]     // the pin is dropped
+    "extensions": ["ms-python.python", "-MS-Python.Python"]   // not removed
 
 ### vscode/extension-deprecated
 
@@ -873,6 +886,7 @@ A leading "-" removes an extension something else added; "@version" pins one.
 | --- | --- | --- |
 | [`repro/image-no-digest`](#reproimage-no-digest) | off | Require "@sha256:" digest pinning for "image" |
 | [`repro/mutable-build-arg`](#repromutable-build-arg) | info | "build.args" value interpolates a host env var |
+| [`repro/unpinned-extension`](#reprounpinned-extension) | off | VS Code extension has no @version |
 | [`repro/unpinned-image`](#reprounpinned-image) | warning | "image" has no tag, or uses ":latest" |
 
 ### repro/image-no-digest
@@ -893,6 +907,21 @@ machine: whatever that variable holds there, or nothing. Sometimes that's the po
 
     "build": { "args": { "NODE_VERSION": "${localEnv:NODE_VERSION}" } }   // differs per machine
     "build": { "args": { "NODE_VERSION": "22" } }
+
+### repro/unpinned-extension
+
+An extension listed without a version installs whatever is latest when the
+container is created, so two people can get different versions of the same extension,
+and an update can break the setup with nothing in the repo having changed.
+
+    "extensions": ["golang.go"]           // latest
+    "extensions": ["golang.go@0.48.0"]    // pinned
+
+The Dev Containers extension passes the "@version" on to VS Code's --install-extension,
+which installs exactly that version.
+
+Off by default: pins have to be bumped by hand (or by a bot), and most teams are happy
+with the latest.
 
 ### repro/unpinned-image
 

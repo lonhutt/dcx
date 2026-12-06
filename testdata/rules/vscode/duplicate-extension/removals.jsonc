@@ -1,0 +1,13 @@
+{
+  "image": "mcr.microsoft.com/devcontainers/base:1",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "-golang.go",
+        "Golang.Go", // want: warning: "Golang.Go" is listed more than once; only the last entry counts
+        "-ms-python.python",
+        "-MS-Python.Python" // want: warning: "MS-Python.Python" is listed more than once; only the last entry counts
+      ]
+    }
+  }
+}

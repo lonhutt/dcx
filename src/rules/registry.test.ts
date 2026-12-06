@@ -6,6 +6,8 @@ import { validateRegistry } from "./registry";
 import type { Rule } from "./rule";
 import { rule } from "./util";
 
+const dir = import.meta.dir;
+
 const fake = (id: string, extra: Partial<Rule> = {}) =>
   ({
     ...rule({
@@ -45,7 +47,6 @@ test("all() is sorted by ID and deterministic", () => {
 
 // a rule written but never added to the manifest would otherwise just silently not run
 test("every category directory's exported rules appear in the manifest", () => {
-  const dir = import.meta.dir;
   const manifest = readFileSync(join(dir, "index.ts"), "utf8");
   for (const name of readdirSync(dir)) {
     if (!statSync(join(dir, name)).isDirectory() || name === "rulestest") continue;
@@ -59,6 +60,31 @@ test("every category directory's exported rules appear in the manifest", () => {
     if (statSync(join(dir, name)).isDirectory() && name !== "rulestest")
       expect(declared.has(name as never), name).toBe(true);
   }
+});
+
+// the harness only runs fixtures for registered rules, so a misnamed folder never runs
+test("every fixture folder belongs to a registered rule", () => {
+  const root = join(dir, "..", "..", "testdata", "rules");
+  const ids = new Set(RULES.map((r) => r.id));
+  const orphans = readdirSync(root).flatMap((category) =>
+    readdirSync(join(root, category))
+      .filter((name) => statSync(join(root, category, name)).isDirectory())
+      .map((name) => `${category}/${name}`)
+      .filter((id) => !ids.has(id)),
+  );
+  expect(orphans).toEqual([]);
+});
+
+// rules reach the filesystem through pass.fs, which is what lets the language server
+// lint unsaved buffers and the tests run on an in-memory tree
+test("no rule touches the filesystem directly", async () => {
+  const direct = /from\s+["'](?:node:)?fs(?:\/promises)?["']|\bBun\.(?:file|write)\(/;
+  const offenders: string[] = [];
+  for await (const path of new Bun.Glob("**/*.ts").scan({ cwd: dir })) {
+    if (path.endsWith(".test.ts") || path.startsWith("rulestest")) continue;
+    if (direct.test(await Bun.file(join(dir, path)).text())) offenders.push(path);
+  }
+  expect(offenders).toEqual([]);
 });
 
 test.each(RULES.map((r) => [r.id, r] as const))(
@@ -83,8 +109,8 @@ test("the registry matches the design's catalog, category by category", () => {
     mount: 4,
     lifecycle: 4,
     security: 6,
-    vscode: 7,
-    repro: 3,
+    vscode: 8,
+    repro: 4,
     style: 2,
     meta: 1,
   });

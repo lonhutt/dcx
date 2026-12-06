@@ -382,14 +382,24 @@ test("dcx serve --stdio: a whole session puts nothing on stdout but LSP frames, 
     method: "textDocument/didChange",
     params: { textDocument: { uri, version: 2 }, contentChanges: [{ text: '{"image": "🐳"}' }] },
   });
-  await Bun.sleep(400);
+  // wait for the diagnostics instead of a fixed time: a cold process on a slow CI
+  // runner can take longer than the debounce plus a guess, and closing first cancels them
+  const reader = proc.stdout.getReader();
+  const chunks: Uint8Array[] = [];
+  const published = () => Buffer.concat(chunks).includes("textDocument/publishDiagnostics");
+  while (!published()) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+  }
   send({ method: "textDocument/didClose", params: { textDocument: { uri } } });
   send({ id: 2, method: "shutdown" });
   send({ method: "exit" });
   proc.stdin.end();
-  const [out, code] = await Promise.all([new Response(proc.stdout).arrayBuffer(), proc.exited]);
+  for (let r = await reader.read(); !r.done; r = await reader.read()) chunks.push(r.value);
+  const code = await proc.exited;
 
-  const bytes = Buffer.from(out);
+  const bytes = Buffer.concat(chunks);
   const methods: string[] = [];
   for (let at = 0; at < bytes.length;) {
     const header = /^Content-Length: (\d+)\r\n\r\n/.exec(
