@@ -51,20 +51,32 @@ nothing.
     "extensions": ["ms-python.python", "-MS-Python.Python"]   // not removed`,
   defaultSeverity: "warning",
   check(pass) {
-    const seen = new Map<string, { field: Field<string>; id: string }>();
+    // mirrors the extension: an entry replaces or removes an earlier one with exactly its
+    // ID, and anything else stays, so `installed` holds what it would install
+    const seen = new Set<string>();
+    const installed = new Map<string, Field<string>>();
     for (const { field, entry } of extensionEntries(pass)) {
       if (!entry) continue;
       const id = `${entry.publisher}.${entry.name}`;
-      const earlier = seen.get(id.toLowerCase());
-      seen.set(id.toLowerCase(), { field, id });
-      if (!earlier) continue;
-      const sameCase = earlier.id === id;
+      const lower = id.toLowerCase();
+      const exact = seen.has(id);
+      const repeated = [...seen].some((other) => other.toLowerCase() === lower);
+      // a case variant matters only when this entry doesn't hit an exact one
+      const variant = exact
+        ? undefined
+        : [...installed].find(([other]) => other.toLowerCase() === lower)?.[1];
+      seen.add(id);
+      installed.delete(id);
+      if (!entry.excluded) installed.set(id, field);
+      if (!repeated) continue;
       pass.report({
         range: rangeOf(field.node),
-        message: sameCase
+        message: !variant
           ? `"${id}" is listed more than once; only the last entry counts`
-          : `"${field.value}" and "${earlier.field.value}" differ only in case; the Dev Containers extension treats them as different entries, so ${entry.excluded ? "the removal doesn't apply" : "both are installed"}`,
-        help: sameCase ? "keep one entry" : "use one spelling of the ID",
+          : entry.excluded
+            ? `"${field.value}" doesn't remove "${variant.value}"; the Dev Containers extension matches IDs case-sensitively, so it's still installed`
+            : `"${field.value}" and "${variant.value}" differ only in case; the Dev Containers extension treats them as different entries, so both are installed`,
+        help: variant ? "use one spelling of the ID" : "keep one entry",
         docsUrl: DOCS,
       });
     }

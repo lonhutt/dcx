@@ -1,0 +1,12 @@
+{
+  "image": "mcr.microsoft.com/devcontainers/base:1",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "golang.go",
+        "Golang.Go", // want: warning: "Golang.Go" and "golang.go" differ only in case; the Dev Containers extension treats them as different entries, so both are installed
+        "-golang.go" // want: warning: "golang.go" is listed more than once; only the last entry counts
+      ]
+    }
+  }
+}

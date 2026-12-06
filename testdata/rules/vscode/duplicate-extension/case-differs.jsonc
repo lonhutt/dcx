@@ -6,7 +6,7 @@
         "golang.go@0.40.0",
         "Golang.Go", // want: warning: "Golang.Go" and "golang.go@0.40.0" differ only in case; the Dev Containers extension treats them as different entries, so both are installed
         "ms-python.python",
-        "-MS-Python.Python" // want: warning: "-MS-Python.Python" and "ms-python.python" differ only in case; the Dev Containers extension treats them as different entries, so the removal doesn't apply
+        "-MS-Python.Python" // want: warning: "-MS-Python.Python" doesn't remove "ms-python.python"; the Dev Containers extension matches IDs case-sensitively, so it's still installed
       ]
     }
   }
