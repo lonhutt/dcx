@@ -210,8 +210,8 @@ test("--recursive lints every project under a tree with its own config, minus gi
   expect(code).toBe(1);
   const files = JSON.parse(stdout).files.map((f: { path: string }) => f.path);
   expect(files).toEqual([
-    "mono/api/.devcontainer.json",
-    "mono/web/.devcontainer/devcontainer.json",
+    join("mono", "api", ".devcontainer.json"),
+    join("mono", "web", ".devcontainer", "devcontainer.json"),
   ]);
   expect(stdout).toContain("deprecation/app-port");
   // without it, discovery stays one level, as the spec has it
