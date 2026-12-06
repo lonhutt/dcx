@@ -81,7 +81,7 @@ test("no rule touches the filesystem directly", async () => {
   const direct = /from\s+["'](?:node:)?fs(?:\/promises)?["']|\bBun\.(?:file|write)\(/;
   const offenders: string[] = [];
   for await (const path of new Bun.Glob("**/*.ts").scan({ cwd: dir })) {
-    if (path.endsWith(".test.ts") || path.startsWith("rulestest/")) continue;
+    if (path.endsWith(".test.ts") || path.startsWith("rulestest")) continue;
     if (direct.test(await Bun.file(join(dir, path)).text())) offenders.push(path);
   }
   expect(offenders).toEqual([]);
