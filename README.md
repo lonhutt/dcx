@@ -65,11 +65,16 @@ directory). For a directory, dcx looks where the dev container CLI does:
 `.devcontainer/devcontainer.json`, then `.devcontainer.json`, then every
 `.devcontainer/<folder>/devcontainer.json` (all of them, not just the first).
 
+For a monorepo, `--recursive` does that in every directory beneath the path, skipping
+whatever `.gitignore` ignores (from the repository root down), and lints each project
+with its own `.dcx.yaml`.
+
 | Flag                            |                                                                                |
 | ------------------------------- | ------------------------------------------------------------------------------ |
 | `--format <fmt>`                | `text` (default), `json`, `compact`, `sarif`, `github`                         |
 | `--config <path>`               | Use this config file; skips discovery                                          |
 | `--no-config`                   | Ignore any project config                                                      |
+| `--recursive`                   | Look in every directory beneath each path, skipping `.gitignore`d ones         |
 | `--online` / `--offline`        | Run the rules that need network access; offline is the default                 |
 | `--rule <id>`                   | Run only this rule (repeatable); turns it on if it's off by default            |
 | `--disable <id>`                | Turn a rule off (repeatable)                                                   |
@@ -174,7 +179,7 @@ the rule ID covers every rule. A directive that suppresses nothing is itself rep
 ### GitHub Actions
 
 ```yaml
-- uses: lonhutt/dcx@v0.2.0
+- uses: lonhutt/dcx@v0.3.0
   with:
     path: . # default
     online: false # default
@@ -187,7 +192,7 @@ SARIF; give the job `security-events: write`).
 
 ```yaml
 - repo: https://github.com/lonhutt/dcx
-  rev: v0.2.0
+  rev: v0.3.0
   hooks:
     - id: dcx
 ```

@@ -1,4 +1,5 @@
-import { join, resolve } from "node:path";
+import ignore, { type Ignore } from "ignore";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import type { FileSystem } from "../vfs/vfs";
 
 /**
@@ -70,6 +71,84 @@ export async function discoverDevcontainer(
   );
 
   return { targets: found.filter((candidate) => candidate !== undefined), searched };
+}
+
+/** A config `--recursive` found, and the directory discovery found it from. */
+export interface Target {
+  readonly path: string;
+  readonly dir: string;
+}
+
+/**
+ * Every devcontainer.json beneath `root`: `discoverDevcontainer` run in each directory,
+ * skipping what `.gitignore` files ignore, from the enclosing repository's root down.
+ * Never enters `.git` or `.devcontainer` (discovery already looks inside the latter).
+ */
+export async function walk(fs: FileSystem, root: string): Promise<Target[]> {
+  const top = resolve(root);
+  const base = (await repoRoot(fs, top)) ?? top;
+  const found: Target[] = [];
+  const seen = new Set<string>();
+  const rel = (path: string, isDir: boolean) =>
+    relative(base, path).split(sep).join("/") + (isDir ? "/" : "");
+  const withOwn = async (dir: string, outer: Ignore) => {
+    const own = join(dir, ".gitignore");
+    if (!(await isFile(fs, own))) return outer;
+    return ignore()
+      .add(outer)
+      .add(rebase(await fs.readFile(own), rel(dir, false)));
+  };
+  async function visit(dir: string, outer: Ignore) {
+    // readDir follows symlinks, so a link back up the tree would otherwise loop
+    const real = await fs.realpath(dir);
+    if (!real || seen.has(real)) return;
+    seen.add(real);
+    const rules = await withOwn(dir, outer);
+    for (const path of (await discoverDevcontainer(fs, dir)).targets)
+      if (!rules.ignores(rel(path, false))) found.push({ path, dir });
+    for (const entry of await fs.readDir(dir)) {
+      if (entry.kind !== "directory" || entry.name === ".git" || entry.name === ".devcontainer")
+        continue;
+      const child = join(dir, entry.name);
+      if (!rules.ignores(rel(child, true))) await visit(child, rules);
+    }
+  }
+  // a walk that starts below the repository root still gets the .gitignores above it
+  let rules = ignore();
+  const above = relative(base, top).split(sep).filter(Boolean);
+  for (let i = 0; i < above.length; i++)
+    rules = await withOwn(join(base, ...above.slice(0, i)), rules);
+  await visit(top, rules);
+  return found;
+}
+
+/** The nearest directory at or above `dir` holding `.git` (a worktree's is a file). */
+async function repoRoot(fs: FileSystem, dir: string): Promise<string | undefined> {
+  for (let d = dir; ; d = dirname(d)) {
+    if (await fs.stat(join(d, ".git"))) return d;
+    if (dirname(d) === d) return undefined;
+  }
+}
+
+/**
+ * A nested .gitignore's patterns, rewritten relative to the walk's root (as globby does),
+ * so one matcher gets git's precedence: a deeper file's patterns come later and win.
+ */
+export function rebase(text: string, prefix: string): string[] {
+  const lines = text.split(/\r?\n/);
+  if (!prefix) return lines;
+  return lines.flatMap((line) => {
+    if (!line.trim() || line.startsWith("#")) return [];
+    const negated = line.startsWith("!");
+    const pattern = negated ? line.slice(1) : line;
+    // a slash anywhere but the end anchors a pattern to its .gitignore; otherwise it
+    // matches at any depth beneath it
+    const anchored = pattern.replace(/\/$/, "").includes("/");
+    const rebased = anchored
+      ? `${prefix}/${pattern.replace(/^\//, "")}`
+      : `${prefix}/**/${pattern}`;
+    return [(negated ? "!" : "") + rebased];
+  });
 }
 
 /**

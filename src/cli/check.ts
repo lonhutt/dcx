@@ -2,7 +2,7 @@ import { dirname, relative, resolve } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import pkg from "../../package.json" with { type: "json" };
 import { isSeverity, type Diagnostic, type Severity } from "../diagnostic/diagnostic";
-import { discoverDevcontainer } from "../discovery/discovery";
+import { discoverDevcontainer, walk } from "../discovery/discovery";
 import { parse } from "../jsonc/jsonc";
 import { analyze, fails, severityFor } from "../lint/analyze";
 import { unifiedDiff } from "../lint/diff";
@@ -61,6 +61,10 @@ export const OPTIONS = {
   },
   config: { type: "string", arg: "<path>", help: "Use this config file; disables discovery" },
   "no-config": { type: "boolean", help: "Ignore any project config" },
+  recursive: {
+    type: "boolean",
+    help: "Find configs in every directory beneath each path, skipping .gitignore'd ones",
+  },
   online: { type: "boolean", help: "Enable rules that need network access" },
   offline: { type: "boolean", help: "Force offline (the default)" },
   rule: { type: "string", multiple: true, arg: "<id>", help: "Run only this rule (repeatable)" },
@@ -245,6 +249,19 @@ export async function check(
   const files: { path: string; config: Config }[] = [];
   for (const target of paths.length ? paths : ["."]) {
     const abs = resolve(io.cwd, target);
+    if (values.recursive && (await fs.stat(abs))?.kind === "directory") {
+      const found = await walk(fs, abs).catch((err: Error) => {
+        throw new ToolError(`can't read ${target}: ${err.message}`);
+      });
+      if (!found.length) throw new ToolError(`no devcontainer.json found anywhere under ${target}`);
+      // each project's own .dcx.yaml applies to it, as if it were checked on its own
+      for (const { path, dir } of found) {
+        const config = await configFor(dir);
+        if (config.exclude?.length && excluded(config.exclude, config.base ?? dir, path)) continue;
+        if (!files.some((f) => f.path === path)) files.push({ path, config });
+      }
+      continue;
+    }
     const found = await discoverDevcontainer(fs, abs).catch((err: Error) => {
       throw new ToolError(`can't read ${target}: ${err.message}`);
     });

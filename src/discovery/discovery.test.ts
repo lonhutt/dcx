@@ -1,10 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { DiskFS } from "../vfs/diskfs";
 import { OverlayFS } from "../vfs/overlayfs";
-import { discoverDevcontainer } from "./discovery";
+import { discoverDevcontainer, walk } from "./discovery";
 
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true })));
@@ -131,4 +131,64 @@ test("a buffer does not resurrect a config deleted from disk", async () => {
   await overlay.readFile(join(root, ".devcontainer", "devcontainer.json"));
   rmSync(join(root, ".devcontainer", "devcontainer.json"));
   expect((await discoverDevcontainer(overlay, root)).targets).toEqual([]);
+});
+
+describe("walk", () => {
+  const found = async (root: string) =>
+    (await walk(disk, root)).map((t) => relative(root, t.path).split(sep).join("/"));
+
+  test("runs spec discovery in every directory, at any depth", async () => {
+    const root = project(
+      ".devcontainer.json",
+      "a/.devcontainer/devcontainer.json",
+      "a/.devcontainer.json",
+      "a/b/c/.devcontainer/x/devcontainer.json",
+      "a/b/c/.devcontainer/y/devcontainer.json",
+    );
+    expect(await found(root)).toEqual([
+      ".devcontainer.json",
+      "a/.devcontainer/devcontainer.json",
+      "a/b/c/.devcontainer/x/devcontainer.json",
+      "a/b/c/.devcontainer/y/devcontainer.json",
+    ]);
+  });
+
+  test("skips what .gitignore ignores; a deeper .gitignore and negations win", async () => {
+    const root = project(
+      "node_modules/pkg/.devcontainer.json",
+      "packages/skip/.devcontainer.json",
+      "packages/keep/.devcontainer.json",
+      "build/.devcontainer.json",
+      "sub/build/.devcontainer.json",
+      ".git/x/.devcontainer.json",
+    );
+    writeFileSync(join(root, ".gitignore"), "node_modules/\npackages/*\n!packages/keep\nbuild/\n");
+    writeFileSync(join(root, "sub", ".gitignore"), "!build/\n");
+    expect(await found(root)).toEqual([
+      "packages/keep/.devcontainer.json",
+      "sub/build/.devcontainer.json",
+    ]);
+  });
+
+  test("from below the repository root, the .gitignores above still apply", async () => {
+    const root = project(
+      "packages/a/.devcontainer.json",
+      "packages/a/node_modules/x/.devcontainer.json",
+      "packages/a/dist/.devcontainer.json",
+    );
+    mkdirSync(join(root, ".git"));
+    writeFileSync(join(root, ".gitignore"), "node_modules/\n");
+    writeFileSync(join(root, "packages", ".gitignore"), "/a/dist/\n");
+    expect(await found(join(root, "packages"))).toEqual(["a/.devcontainer.json"]);
+  });
+
+  test("a symlink back up the tree doesn't loop", async () => {
+    const root = project("a/.devcontainer.json");
+    try {
+      symlinkSync(root, join(root, "a", "up"), "junction");
+    } catch {
+      return; // creating symlinks needs privileges on some Windows runners
+    }
+    expect(await found(root)).toEqual(["a/.devcontainer.json"]);
+  });
 });
