@@ -28,14 +28,14 @@ Or without anything installed, using a standalone binary from
 In GitHub Actions, findings show up on the PR and in code scanning:
 
 ```yaml
-- uses: lonhutt/dcx@v0.1.1
+- uses: lonhutt/dcx@v0.1.2
 ```
 
 As a [pre-commit](https://pre-commit.com) hook:
 
 ```yaml
 - repo: https://github.com/lonhutt/dcx
-  rev: v0.1.1
+  rev: v0.1.2
   hooks:
     - id: dcx
 ```

@@ -93,13 +93,21 @@ export async function run(): Promise<void> {
     [
       "restart brings back a server that crashed past the client's own retries",
       async () => {
-        // the client restarts a crashed server 4 times in 3 minutes, then gives up
-        for (let i = 0; i < 10; i++) {
-          const pid = await until("a server process", () => serverPids(serverPath)[0]);
-          process.kill(pid, "SIGKILL");
-          await new Promise((r) => setTimeout(r, 1000));
-          if (!serverPids(serverPath).length) break;
+        // the client's default error handler restarts after each of the first 4 crashes in 3
+        // minutes and not after the 5th, so the crashes are counted rather than timed
+        let pid = await until("a server process", () => serverPids(serverPath)[0]);
+        for (let crash = 1; crash <= 5; crash++) {
+          const killed = pid;
+          process.kill(killed, "SIGKILL");
+          if (crash === 5) break;
+          pid = await until("the client to restart the server", () =>
+            serverPids(serverPath).find((p) => p !== killed),
+          );
         }
+        await until(
+          "the last server to go",
+          () => !serverPids(serverPath).includes(pid) || undefined,
+        );
         strictEqual(serverPids(serverPath).length, 0, "the client should have given up");
         await commands.executeCommand("dcx.restartServer");
         await until("a new server process", () => serverPids(serverPath).length || undefined);

@@ -28,7 +28,7 @@ export function lspPair(options: Pick<ServerOptions, "fs"> & Partial<ServerOptio
   const wire: Buffer[] = [];
   down.on("data", (b: Buffer) => wire.push(b));
   let shutdownReceived = false;
-  let exitCode: number | undefined;
+  const { promise: exited, resolve: exit } = Promise.withResolvers<number>();
   const server = createConnection(
     (logger) =>
       createProtocolConnection(new StreamMessageReader(up), new StreamMessageWriter(down), logger),
@@ -40,7 +40,7 @@ export function lspPair(options: Pick<ServerOptions, "fs"> & Partial<ServerOptio
         shutdownReceived = v;
       },
       initialize() {},
-      exit: (code) => void (exitCode = code),
+      exit,
     },
   );
   const {
@@ -82,7 +82,8 @@ export function lspPair(options: Pick<ServerOptions, "fs"> & Partial<ServerOptio
     applied,
     wire,
     uriOf,
-    exitCode: () => exitCode,
+    /** The code the server exits with, once it has. */
+    exited: () => exited,
     async initialize(capabilities: ClientCapabilities = {}, initializationOptions?: object) {
       const result = await client.sendRequest("initialize", {
         processId: null,
@@ -126,10 +127,18 @@ export function lspPair(options: Pick<ServerOptions, "fs"> & Partial<ServerOptio
       }
       return published.filter((p) => p.uri === uri).at(-1)!.diagnostics;
     },
-    /** Waits until no analysis is pending, then a little longer for its publish to arrive. */
-    async settle() {
-      while (pending().size) await Bun.sleep(5);
-      await Bun.sleep(20);
+    /** Waits until the server has handled everything sent so far and its publishes have arrived. */
+    async settle(timeoutMs = 5000) {
+      // JSON-RPC keeps order both ways, so a reply (even "method not found") can't
+      // overtake a notification sent before it, in either direction
+      const roundTrip = () => client.sendRequest("dcx/roundTrip").catch(() => {});
+      await roundTrip();
+      const deadline = Date.now() + timeoutMs;
+      while (pending().size) {
+        if (Date.now() > deadline) throw new Error(`still analysing after ${timeoutMs}ms`);
+        await Bun.sleep(5);
+      }
+      await roundTrip();
     },
     /** Shuts the server down first, so no pending analysis fires at a closed connection. */
     async dispose() {
