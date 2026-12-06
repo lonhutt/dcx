@@ -33,6 +33,20 @@ const codes = (uri: Uri) =>
   ours(uri).map((d) => (typeof d.code === "object" ? d.code.value : d.code));
 const linted = (uri: Uri) =>
   until("dcx diagnostics", () => codes(uri).includes("schema/unknown-property") || undefined);
+const hoverText = async (uri: Uri) => {
+  const hovers = await commands.executeCommand<Hover[]>(
+    "vscode.executeHoverProvider",
+    uri,
+    new Position(1, 4),
+  );
+  return hovers.flatMap((h) => h.contents.map((c) => (c as MarkdownString).value));
+};
+// the client registers its providers only once the server has answered initialize
+const answering = (uri: Uri) =>
+  until(
+    "the server to answer",
+    async () => (await hoverText(uri)).some((t) => t.includes("**name**")) || undefined,
+  );
 
 // pgrep, so this suite only runs where pgrep does; CI runs it on Linux
 function serverPids(serverPath: string): number[] {
@@ -60,12 +74,7 @@ export async function run(): Promise<void> {
     [
       "hover",
       async () => {
-        const hovers = await commands.executeCommand<Hover[]>(
-          "vscode.executeHoverProvider",
-          uri,
-          new Position(1, 4),
-        );
-        const text = hovers.flatMap((h) => h.contents.map((c) => (c as MarkdownString).value));
+        const text = await hoverText(uri);
         ok(
           text.some((t) => t.includes("**name**")),
           text.join("\n"),
@@ -94,7 +103,9 @@ export async function run(): Promise<void> {
       "restart brings back a server that crashed past the client's own retries",
       async () => {
         // the client's default error handler restarts after each of the first 4 crashes in 3
-        // minutes and not after the 5th, so the crashes are counted rather than timed
+        // minutes and not after the 5th, so the crashes are counted rather than timed. Each
+        // restarted server must finish initializing before it's killed: one that dies
+        // mid-initialize leaves the client "start failed", and it never retries
         let pid = await until("a server process", () => serverPids(serverPath)[0]);
         for (let crash = 1; crash <= 5; crash++) {
           const killed = pid;
@@ -103,6 +114,7 @@ export async function run(): Promise<void> {
           pid = await until("the client to restart the server", () =>
             serverPids(serverPath).find((p) => p !== killed),
           );
+          await answering(uri);
         }
         await until(
           "the last server to go",
