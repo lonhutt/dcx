@@ -164,7 +164,7 @@ the rule ID covers every rule. A directive that suppresses nothing is itself rep
 ### GitHub Actions
 
 ```yaml
-- uses: lonhutt/dcx@v0.1.0
+- uses: lonhutt/dcx@v0.1.1
   with:
     path: . # default
     online: false # default
@@ -177,7 +177,7 @@ SARIF; give the job `security-events: write`).
 
 ```yaml
 - repo: https://github.com/lonhutt/dcx
-  rev: v0.1.0
+  rev: v0.1.1
   hooks:
     - id: dcx
 ```
