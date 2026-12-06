@@ -8,6 +8,30 @@ Default to using Bun instead of Node.js.
 - Use `bunx <package> <command>` instead of `npx <package> <command>`
 - Bun automatically loads .env, so don't use dotenv.
 
+## Versioning
+
+Every branch ships with a version bump. A merge to `main` publishes whatever
+version changed, and a branch without a bump publishes nothing.
+
+There are two version lines, bumped independently:
+
+| Version   | File                             | Publishes                                                                                                     |
+| --------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| CLI       | `package.json`                   | GitHub Release `vX.Y.Z` (binaries), npm `@craftbuild/dcx`, and the Action and pre-commit hook through the tag |
+| Extension | `extensions/vscode/package.json` | VS Code Marketplace and Open VSX                                                                              |
+
+When starting work on a branch:
+
+1. Scope the change with me: which line(s) does it touch? Anything under `src/`
+   ships in both, because the extension bundles the language server. Anything
+   only under `extensions/vscode/` is the extension alone. CI, docs and tests
+   alone still need a bump, or the change never reaches a release; say so.
+2. Ask me what each bump should be (patch, minor, or major), with a
+   recommendation and a one-line reason. Don't pick it yourself.
+3. Make the bump part of the branch's own change. A CLI bump also moves the
+   `lonhutt/dcx@vX.Y.Z` and `rev: vX.Y.Z` pins in `README.md` and
+   `extensions/vscode/README.md`.
+
 ## APIs
 
 - `Bun.serve()` supports WebSockets, HTTPS, and routes. Don't use `express`.
