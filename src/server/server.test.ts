@@ -26,16 +26,14 @@ describe("lifecycle", () => {
     expect((await p.initialize()).capabilities).toEqual(JSON.parse(JSON.stringify(CAPABILITIES)));
     await p.request("shutdown", {});
     await p.client.sendNotification("exit");
-    await Bun.sleep(20);
-    expect(p.exitCode()).toBe(0);
+    expect(await p.exited()).toBe(0);
   });
 
   test("exit without shutdown is exit code 1", async () => {
     const p = start();
     await p.initialize();
     await p.client.sendNotification("exit");
-    await Bun.sleep(20);
-    expect(p.exitCode()).toBe(1);
+    expect(await p.exited()).toBe(1);
   });
 });
 
@@ -334,6 +332,7 @@ describe("analyzer cancellation", () => {
     a.schedule(doc.uri, 0);
     while (!started) await Bun.sleep(1);
     a.schedule(doc.uri, 10_000);
+    // a window, not a wait: nothing would signal the stale publish that mustn't happen
     await Bun.sleep(20);
     a.dispose();
     expect(sent).toEqual([]);
@@ -350,6 +349,7 @@ describe("analyzer cancellation", () => {
     });
     a.schedule(doc.uri, 5);
     a.close(doc.uri);
+    // a window past the 5ms debounce, not a wait: a lint that never runs has no signal
     await Bun.sleep(20);
     expect(linted).toBe(false);
   });
