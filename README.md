@@ -42,7 +42,17 @@ chmod +x dcx
 ./dcx check
 ```
 
-The command is `dcx` either way.
+Or the Docker image (amd64 and arm64), which lints the directory you mount:
+
+```bash
+docker run --rm -v "$PWD:/work" ghcr.io/lonhutt/dcx check
+```
+
+It runs as a non-root user (uid 10001); to let `--fix` write to your files, add
+`--user "$(id -u):$(id -g)"`.
+
+The command is `dcx` every way. Each release also carries a CycloneDX SBOM
+(`dcx.cdx.json`) of what's compiled into the binaries.
 
 ## Usage
 
@@ -164,7 +174,7 @@ the rule ID covers every rule. A directive that suppresses nothing is itself rep
 ### GitHub Actions
 
 ```yaml
-- uses: lonhutt/dcx@v0.1.2
+- uses: lonhutt/dcx@v0.2.0
   with:
     path: . # default
     online: false # default
@@ -177,7 +187,7 @@ SARIF; give the job `security-events: write`).
 
 ```yaml
 - repo: https://github.com/lonhutt/dcx
-  rev: v0.1.2
+  rev: v0.2.0
   hooks:
     - id: dcx
 ```
