@@ -84,7 +84,7 @@ test("the registry matches the design's catalog, category by category", () => {
     lifecycle: 4,
     security: 6,
     vscode: 7,
-    repro: 3,
+    repro: 4,
     style: 2,
     meta: 1,
   });

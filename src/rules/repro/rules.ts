@@ -2,6 +2,7 @@ import { rangeOf } from "../../jsonc/jsonc";
 import { members } from "../../model/model";
 import { isPinned, parseOci } from "../../model/ref";
 import type { Pass } from "../rule";
+import { extensionEntries } from "../vscode/extensions";
 import { REFERENCE, rule } from "../util";
 
 const DOCS = `${REFERENCE}#image-specific`;
@@ -61,6 +62,36 @@ version tag enough.`,
       help: 'append "@sha256:..." with the digest of the image you tested',
       docsUrl: DOCS,
     });
+  },
+});
+
+export const unpinnedExtension = rule({
+  id: "repro/unpinned-extension",
+  description: "VS Code extension has no @version",
+  explain: `An extension listed without a version installs whatever is latest when the
+container is created, so two people can get different versions of the same extension,
+and an update can break the setup with nothing in the repo having changed.
+
+    "extensions": ["golang.go"]           // latest
+    "extensions": ["golang.go@0.48.0"]    // pinned
+
+The Dev Containers extension passes the "@version" on to VS Code's --install-extension,
+which installs exactly that version.
+
+Off by default: pins have to be bumped by hand (or by a bot), and most teams are happy
+with the latest.`,
+  defaultSeverity: "off",
+  check(pass) {
+    for (const { field, entry } of extensionEntries(pass)) {
+      if (!entry || entry.excluded || entry.version) continue;
+      const id = `${entry.publisher}.${entry.name}`;
+      pass.report({
+        range: rangeOf(field.node),
+        message: `Extension "${id}" has no version, so it installs the latest`,
+        help: `pin it, e.g. "${id}@<version>"`,
+        docsUrl: "https://containers.dev/supporting#visual-studio-code",
+      });
+    }
   },
 });
 

@@ -2,7 +2,7 @@
 
 Generated from the rule registry by `bun scripts/rules-doc.ts`; don't edit by hand.
 
-72 rules. Rules marked 🌐 only run with `--online`; ✎ means `--fix` can fix it.
+73 rules. Rules marked 🌐 only run with `--online`; ✎ means `--fix` can fix it.
 Change a rule's severity in `.dcx.yaml` (`rules: { <id>: off }`), or for one line with
 `// dcx-disable-next-line <id> -- <reason>`.
 
@@ -873,6 +873,7 @@ A leading "-" removes an extension something else added; "@version" pins one.
 | --- | --- | --- |
 | [`repro/image-no-digest`](#reproimage-no-digest) | off | Require "@sha256:" digest pinning for "image" |
 | [`repro/mutable-build-arg`](#repromutable-build-arg) | info | "build.args" value interpolates a host env var |
+| [`repro/unpinned-extension`](#reprounpinned-extension) | off | VS Code extension has no @version |
 | [`repro/unpinned-image`](#reprounpinned-image) | warning | "image" has no tag, or uses ":latest" |
 
 ### repro/image-no-digest
@@ -893,6 +894,21 @@ machine: whatever that variable holds there, or nothing. Sometimes that's the po
 
     "build": { "args": { "NODE_VERSION": "${localEnv:NODE_VERSION}" } }   // differs per machine
     "build": { "args": { "NODE_VERSION": "22" } }
+
+### repro/unpinned-extension
+
+An extension listed without a version installs whatever is latest when the
+container is created, so two people can get different versions of the same extension,
+and an update can break the setup with nothing in the repo having changed.
+
+    "extensions": ["golang.go"]           // latest
+    "extensions": ["golang.go@0.48.0"]    // pinned
+
+The Dev Containers extension passes the "@version" on to VS Code's --install-extension,
+which installs exactly that version.
+
+Off by default: pins have to be bumped by hand (or by a bot), and most teams are happy
+with the latest.
 
 ### repro/unpinned-image
 

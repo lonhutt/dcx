@@ -1,4 +1,9 @@
 import type { Rule } from "../rule";
-import { imageNoDigest, mutableBuildArg, unpinnedImage } from "./rules";
+import { imageNoDigest, mutableBuildArg, unpinnedExtension, unpinnedImage } from "./rules";
 
-export const reproRules: Rule[] = [unpinnedImage, imageNoDigest, mutableBuildArg];
+export const reproRules: Rule[] = [
+  unpinnedImage,
+  imageNoDigest,
+  unpinnedExtension,
+  mutableBuildArg,
+];

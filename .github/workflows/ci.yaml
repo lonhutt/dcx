@@ -142,6 +142,36 @@ jobs:
           bunx @vscode/vsce@4.1.0 publish --oidc --no-dependencies --skip-license --skip-duplicate
         working-directory: extensions/vscode
 
+  # Same as publish-vscode, for Open VSX (VSCodium, Cursor, Gitpod), via its trusted
+  # publishing in the openvsx environment.
+  publish-openvsx:
+    name: publish to open vsx
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, check, build-smoke, vscode]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: openvsx
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+
+      - run: bun install --frozen-lockfile
+
+      # the namespace is "LonHutt", and Open VSX's trusted publishing compares the
+      # publisher to it case-sensitively (eclipse-openvsx/openvsx#2279)
+      - run: |
+          bun run build
+          jq '.publisher = "LonHutt"' package.json > package.tmp && mv package.tmp package.json
+          bunx @vscode/vsce@4.1.0 package --no-dependencies --skip-license -o dcx.vsix
+          bunx ovsx@1.4.0 publish -i dcx.vsix --trusted-publishing --skip-duplicate
+        working-directory: extensions/vscode
+
   # Builds the release binaries when the root package.json version has no published release.
   # Each run checks for itself instead of diffing against the last commit, so a release a
   # cancelled run left half done gets finished by the next one.

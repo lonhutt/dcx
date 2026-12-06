@@ -1,0 +1,4 @@
+{
+  "image": "mcr.microsoft.com/devcontainers/base:1",
+  "customizations": { "vscode": { "extensions": ["golang.go@0.48.0"] } }
+}
