@@ -250,7 +250,9 @@ export async function check(
   for (const target of paths.length ? paths : ["."]) {
     const abs = resolve(io.cwd, target);
     if (values.recursive && (await fs.stat(abs))?.kind === "directory") {
-      const found = await walk(fs, abs).catch((err: Error) => {
+      const skip = (dir: string, err: Error) =>
+        io.stderr(`dcx: warning: skipped ${relative(io.cwd, dir)}: ${err.message}\n`);
+      const found = await walk(fs, abs, skip).catch((err: Error) => {
         throw new ToolError(`can't read ${target}: ${err.message}`);
       });
       if (!found.length) throw new ToolError(`no devcontainer.json found anywhere under ${target}`);

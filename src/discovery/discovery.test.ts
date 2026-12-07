@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { DiskFS } from "../vfs/diskfs";
+import type { FileSystem } from "../vfs/vfs";
 import { OverlayFS } from "../vfs/overlayfs";
 import { discoverDevcontainer, walk } from "./discovery";
 
@@ -180,6 +181,79 @@ describe("walk", () => {
     writeFileSync(join(root, ".gitignore"), "node_modules/\n");
     writeFileSync(join(root, "packages", ".gitignore"), "/a/dist/\n");
     expect(await found(join(root, "packages"))).toEqual(["a/.devcontainer.json"]);
+  });
+
+  test("a directory named outright is walked even if a .gitignore above ignores it", async () => {
+    const root = project("build/p/.devcontainer.json");
+    mkdirSync(join(root, ".git"));
+    writeFileSync(join(root, ".gitignore"), "build/\n");
+    expect(await found(join(root, "build"))).toEqual(["p/.devcontainer.json"]);
+  });
+
+  test("a nested .gitignore works in a directory with glob characters, # or ! in its name", async () => {
+    const root = project(
+      "app/[slug]/dist/.devcontainer.json",
+      "#tmp/dist/.devcontainer.json",
+      "!x/dist/.devcontainer.json",
+      "!x/keep/.devcontainer.json",
+    );
+    for (const dir of ["app/[slug]", "#tmp", "!x"])
+      writeFileSync(join(root, dir, ".gitignore"), "dist/\n");
+    expect(await found(root)).toEqual(["!x/keep/.devcontainer.json"]);
+  });
+
+  test("trailing spaces don't anchor a nested pattern", async () => {
+    const root = project("sub/x/node_modules/.devcontainer.json");
+    writeFileSync(join(root, "sub", ".gitignore"), "node_modules/  \n");
+    expect(await found(root)).toEqual([]);
+  });
+
+  test("a nested repository answers only to its own .gitignores", async () => {
+    const root = project("vendor/lib/.devcontainer.json", "vendor/lib/dist/.devcontainer.json");
+    mkdirSync(join(root, ".git"));
+    mkdirSync(join(root, "vendor", "lib", ".git"));
+    writeFileSync(join(root, ".gitignore"), "*.json\n");
+    writeFileSync(join(root, "vendor", "lib", ".gitignore"), "dist/\n");
+    expect(await found(root)).toEqual(["vendor/lib/.devcontainer.json"]);
+  });
+
+  test("a symlink out of the tree isn't followed", async () => {
+    const root = project("a/.devcontainer.json");
+    const outside = project("b/.devcontainer.json");
+    try {
+      symlinkSync(outside, join(root, "out"), "junction");
+    } catch {
+      return; // creating symlinks needs privileges on some Windows runners
+    }
+    expect(await found(root)).toEqual(["a/.devcontainer.json"]);
+  });
+
+  test("a directory it may not read is skipped and reported; the rest is still found", async () => {
+    const root = project("a/.devcontainer.json", "locked/.devcontainer.json");
+    const fs: FileSystem = {
+      ...disk,
+      stat: (p) => disk.stat(p),
+      realpath: (p) => disk.realpath(p),
+      readFile: (p) => disk.readFile(p),
+      readDir: (p) =>
+        p === join(root, "locked")
+          ? Promise.reject(Object.assign(new Error("permission denied"), { code: "EACCES" }))
+          : disk.readDir(p),
+    };
+    const skipped: string[] = [];
+    const targets = await walk(fs, root, (dir) => skipped.push(dir));
+    expect(targets.map((t) => relative(root, t.path))).toEqual([join("a", ".devcontainer.json")]);
+    expect(skipped).toEqual([join(root, "locked")]);
+    await expect(walk(fs, join(root, "locked"))).rejects.toThrow("permission denied");
+  });
+
+  test("a .gitignore inside .devcontainer applies to the configs there", async () => {
+    const root = project(
+      "p/.devcontainer/local/devcontainer.json",
+      "p/.devcontainer/shared/devcontainer.json",
+    );
+    writeFileSync(join(root, "p", ".devcontainer", ".gitignore"), "local/\n");
+    expect(await found(root)).toEqual(["p/.devcontainer/shared/devcontainer.json"]);
   });
 
   test("a symlink back up the tree doesn't loop", async () => {

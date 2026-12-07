@@ -1,5 +1,5 @@
 import ignore, { type Ignore } from "ignore";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { FileSystem } from "../vfs/vfs";
 
 /**
@@ -82,44 +82,83 @@ export interface Target {
 /**
  * Every devcontainer.json beneath `root`: `discoverDevcontainer` run in each directory,
  * skipping what `.gitignore` files ignore, from the enclosing repository's root down.
- * Never enters `.git` or `.devcontainer` (discovery already looks inside the latter).
+ * Never enters `.git` or `.devcontainer` (discovery already looks inside the latter), or
+ * follows a symlink out from under `root`. A directory beneath `root` it isn't allowed to
+ * read is passed to `skipped` and left out, as git does; `root` itself still throws.
  */
-export async function walk(fs: FileSystem, root: string): Promise<Target[]> {
+export async function walk(
+  fs: FileSystem,
+  root: string,
+  skipped: (dir: string, err: Error) => void = () => {},
+): Promise<Target[]> {
   const top = resolve(root);
-  const base = (await repoRoot(fs, top)) ?? top;
+  const realTop = (await fs.realpath(top)) ?? top;
   const found: Target[] = [];
   const seen = new Set<string>();
-  const rel = (path: string, isDir: boolean) =>
-    relative(base, path).split(sep).join("/") + (isDir ? "/" : "");
-  const withOwn = async (dir: string, outer: Ignore) => {
+  const withOwn = async (dir: string, base: string, outer: Ignore) => {
     const own = join(dir, ".gitignore");
     if (!(await isFile(fs, own))) return outer;
     return ignore()
       .add(outer)
-      .add(rebase(await fs.readFile(own), rel(dir, false)));
+      .add(rebase(await fs.readFile(own), slashed(base, dir)));
   };
-  async function visit(dir: string, outer: Ignore) {
+  async function visit(dir: string, base: string, outer: Ignore) {
+    try {
+      await enter(dir, base, outer);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (dir === top || (code !== "EACCES" && code !== "EPERM")) throw err;
+      skipped(dir, err as Error);
+    }
+  }
+  async function enter(dir: string, base: string, outer: Ignore) {
     // readDir follows symlinks, so a link back up the tree would otherwise loop
     const real = await fs.realpath(dir);
-    if (!real || seen.has(real)) return;
+    if (!real || seen.has(real) || !within(realTop, real)) return;
     seen.add(real);
-    const rules = await withOwn(dir, outer);
-    for (const path of (await discoverDevcontainer(fs, dir)).targets)
-      if (!rules.ignores(rel(path, false))) found.push({ path, dir });
-    for (const entry of await fs.readDir(dir)) {
+    // a nested repository (a submodule, say) answers only to its own .gitignores
+    if (dir !== top && (await fs.stat(join(dir, ".git")))) [base, outer] = [dir, ignore()];
+    const rules = await withOwn(dir, base, outer);
+    const targets = (await discoverDevcontainer(fs, dir)).targets;
+    const entries = await fs.readDir(dir);
+    const kept: string[] = [];
+    for (const path of targets) {
+      // the walk doesn't enter .devcontainer, so its .gitignores are read here
+      let near = rules;
+      const between = relative(dir, dirname(path)).split(sep).filter(Boolean);
+      for (let i = 1; i <= between.length; i++)
+        near = await withOwn(join(dir, ...between.slice(0, i)), base, near);
+      if (!near.ignores(slashed(base, path))) kept.push(path);
+    }
+    // only once every read here has worked, so a directory skipped part-way adds nothing
+    for (const path of kept) found.push({ path, dir });
+    for (const entry of entries) {
       if (entry.kind !== "directory" || entry.name === ".git" || entry.name === ".devcontainer")
         continue;
       const child = join(dir, entry.name);
-      if (!rules.ignores(rel(child, true))) await visit(child, rules);
+      if (!rules.ignores(slashed(base, child) + "/")) await visit(child, base, rules);
     }
   }
-  // a walk that starts below the repository root still gets the .gitignores above it
+
+  const base = await repoRoot(fs, top);
   let rules = ignore();
-  const above = relative(base, top).split(sep).filter(Boolean);
+  const above = base ? relative(base, top).split(sep).filter(Boolean) : [];
+  // a walk that starts below the repository root still gets the .gitignores above it
   for (let i = 0; i < above.length; i++)
-    rules = await withOwn(join(base, ...above.slice(0, i)), rules);
-  await visit(top, rules);
+    rules = await withOwn(join(base!, ...above.slice(0, i)), base!, rules);
+  // but a directory named outright is walked even if they ignore it, as a named file is linted
+  if (above.length && !rules.ignores(slashed(base!, top) + "/")) await visit(top, base!, rules);
+  else await visit(top, top, ignore());
   return found;
+}
+
+/** `path` relative to `base`, with `/` separators, as `ignore` wants it. */
+const slashed = (base: string, path: string) => relative(base, path).split(sep).join("/");
+
+/** True when `path` is `dir` or beneath it. */
+function within(dir: string, path: string): boolean {
+  const rel = relative(dir, path);
+  return rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep));
 }
 
 /** The nearest directory at or above `dir` holding `.git` (a worktree's is a file). */
@@ -131,13 +170,17 @@ async function repoRoot(fs: FileSystem, dir: string): Promise<string | undefined
 }
 
 /**
- * A nested .gitignore's patterns, rewritten relative to the walk's root (as globby does),
+ * A nested .gitignore's patterns, rewritten relative to the repository root (as globby does),
  * so one matcher gets git's precedence: a deeper file's patterns come later and win.
  */
 export function rebase(text: string, prefix: string): string[] {
   const lines = text.split(/\r?\n/);
   if (!prefix) return lines;
-  return lines.flatMap((line) => {
+  // the prefix is a path, not a pattern: its glob characters, and a leading # or !, are literal
+  const literal = prefix.replace(/[\\*?[\]]/g, "\\$&").replace(/^[#!]/, "\\$&");
+  return lines.flatMap((raw) => {
+    // git drops trailing spaces unless they're escaped
+    const line = raw.replace(/(?<!\\) +$/, "");
     if (!line.trim() || line.startsWith("#")) return [];
     const negated = line.startsWith("!");
     const pattern = negated ? line.slice(1) : line;
@@ -145,8 +188,8 @@ export function rebase(text: string, prefix: string): string[] {
     // matches at any depth beneath it
     const anchored = pattern.replace(/\/$/, "").includes("/");
     const rebased = anchored
-      ? `${prefix}/${pattern.replace(/^\//, "")}`
-      : `${prefix}/**/${pattern}`;
+      ? `${literal}/${pattern.replace(/^\//, "")}`
+      : `${literal}/**/${pattern}`;
     return [(negated ? "!" : "") + rebased];
   });
 }
