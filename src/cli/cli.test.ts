@@ -33,6 +33,13 @@ const PROJECTS: Record<string, string> = {
   "userexclude/.devcontainer/b/devcontainer.json":
     '{"name": "b", "image": "node:22", "privileged": "yes"}',
   "userhome/.config/dcx/config.yaml": "exclude:\n  - .devcontainer/b/\n",
+  "mono/.gitignore": "node_modules/\n",
+  "mono/api/.devcontainer.json": '{"name": "api", "image": "node:22"}',
+  "mono/web/.devcontainer/devcontainer.json":
+    '{"name": "web", "image": "node:22", "appPort": 3000}',
+  "mono/web/.dcx.yaml": "rules:\n  deprecation/app-port: error\n",
+  "mono/node_modules/pkg/.devcontainer.json":
+    '{"name": "x", "image": "node:22", "privileged": "yes"}',
   "fixme/.devcontainer.json":
     '{\n  "name": "x",\n  "image": "node:22",\n  "settings": {"a": 1}\n}\n',
 };
@@ -196,6 +203,20 @@ test("every nested config is linted, minus what exclude drops; a named file is a
   expect((await dcx("check", "--format", "compact", "multi")).stdout).toBe("");
   expect((await dcx("check", "--no-config", "multi")).code).toBe(1);
   expect((await dcx("check", "multi/.devcontainer/b/devcontainer.json")).code).toBe(1);
+});
+
+test("--recursive lints every project under a tree with its own config, minus gitignored ones", async () => {
+  const { code, stdout } = await dcx("check", "--recursive", "--format", "json", "mono");
+  expect(code).toBe(1);
+  const files = JSON.parse(stdout).files.map((f: { path: string }) => f.path);
+  expect(files).toEqual([
+    join("mono", "api", ".devcontainer.json"),
+    join("mono", "web", ".devcontainer", "devcontainer.json"),
+  ]);
+  expect(stdout).toContain("deprecation/app-port");
+  // without it, discovery stays one level, as the spec has it
+  expect((await dcx("check", "mono")).code).toBe(2);
+  expect((await dcx("check", "--recursive", "empty")).stderr).toContain("anywhere under empty");
 });
 
 test("--fix-dry-run prints the diff and leaves the file alone; --fix writes it", async () => {
