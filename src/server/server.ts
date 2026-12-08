@@ -198,13 +198,19 @@ export function startServer(
     for (const doc of documents.all())
       if (devcontainer(doc.uri)) analysis.schedule(doc.uri, delayMs);
   };
-  // a config not analysed yet has no reads, and might depend on anything
+  // a config not analysed yet, or edited since (unsaved, with run: onSave), might
+  // depend on anything
   const relintReaders = (path: string, delayMs: number) => {
     const file = resolve(path);
     for (const doc of documents.all()) {
       if (!devcontainer(doc.uri)) continue;
       const read = reads.get(doc.uri);
-      if (!read || read.has(file) || reading.get(doc.uri)?.paths.has(file))
+      if (
+        !read ||
+        analysis.latest(doc.uri)?.version !== doc.version ||
+        read.has(file) ||
+        reading.get(doc.uri)?.paths.has(file)
+      )
         analysis.schedule(doc.uri, delayMs);
     }
   };

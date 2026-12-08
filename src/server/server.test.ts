@@ -398,6 +398,27 @@ describe("review fixes", () => {
     expect((await p.diagnostics(PATH, 2)).map((d) => d.code)).toContain("schema/unknown-property");
   });
 
+  test("run: onSave, saving a file an unsaved config edit now names re-lints that config", async () => {
+    const saved = '{ "build": { "dockerfile": "../Dockerfile" } }';
+    const p = start({
+      "/w/.git/HEAD": "",
+      "/w/Dockerfile": "FROM node\n",
+      "/w/docker/app.df": "FROM node\n",
+      [PATH]: saved,
+    });
+    await p.initialize({}, { run: "onSave" });
+    await p.open(PATH, saved);
+    await p.diagnostics(PATH);
+    await p.change(PATH, { text: saved.replace("../Dockerfile", "../docker/app.df") });
+    await p.open("/w/docker/app.df", "FROM node:22\n");
+    await p.settle();
+    const before = p.published.filter((d) => d.uri === p.uriOf(PATH)).length;
+    await p.client.sendNotification("textDocument/didSave", {
+      textDocument: { uri: p.uriOf("/w/docker/app.df") },
+    });
+    expect(await p.diagnostics(PATH, before + 1)).toBeDefined();
+  });
+
   test("dispose stops analysis that's still pending", async () => {
     const p = lspPair({ fs: new MemFS({ [PATH]: CLEAN }), debounceMs: 10_000 });
     pair = p;
