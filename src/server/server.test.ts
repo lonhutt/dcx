@@ -236,6 +236,104 @@ describe("review fixes", () => {
     expect(await codes(2)).not.toContain("scenario/compose-service-not-found");
   });
 
+  // how many times PATH was published once everything sent so far has been handled
+  const publishes = async (p: ReturnType<typeof start>) => {
+    await p.settle();
+    return p.published.filter((d) => d.uri === p.uriOf(PATH)).length;
+  };
+
+  test("editing an unrelated open file re-lints nothing, even beside the files it reads", async () => {
+    const config = '{ "build": { "dockerfile": "../Dockerfile" } }';
+    const p = start({ "/w/.git/HEAD": "", "/w/Dockerfile": "FROM node\n", [PATH]: config });
+    await p.initialize();
+    await p.open(PATH, config);
+    await p.diagnostics(PATH);
+    const before = await publishes(p);
+    await p.open("/w/tsconfig.json", "{}");
+    await p.change("/w/tsconfig.json", { text: '{ "compilerOptions": {} }' });
+    expect(await publishes(p)).toBe(before);
+  });
+
+  test("a Dockerfile named in build.dockerfile re-lints its config however it's named", async () => {
+    const config = '{ "build": { "dockerfile": "../docker/app.df" } }';
+    const p = start({ "/w/.git/HEAD": "", "/w/docker/app.df": "FROM node\n", [PATH]: config });
+    await p.initialize();
+    await p.open(PATH, config);
+    await p.diagnostics(PATH);
+    const before = await publishes(p);
+    await p.open("/w/docker/app.df", "FROM node:22\n");
+    expect(await publishes(p)).toBe(before + 1);
+  });
+
+  test("opening a file the config looked for but didn't find re-lints it", async () => {
+    const config = '{ "build": { "dockerfile": "../Dockerfile" } }';
+    const p = start({ "/w/.git/HEAD": "", [PATH]: config });
+    await p.initialize();
+    await p.open(PATH, config);
+    await p.diagnostics(PATH);
+    const before = await publishes(p);
+    await p.open("/w/Dockerfile", "FROM node\n");
+    expect(await publishes(p)).toBe(before + 1);
+  });
+
+  // holds the first read of `name` until released, so the analysis in flight reads the old
+  // text and only a later run can see an edit made meanwhile
+  const holdFirstRead = (fs: MemFS, name: string) => {
+    const { promise: reached, resolve: reach } = Promise.withResolvers<void>();
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    const readFile = fs.readFile.bind(fs);
+    let held = false;
+    fs.readFile = async (path) => {
+      if (held || !path.endsWith(name)) return readFile(path);
+      held = true;
+      const text = await readFile(path);
+      reach();
+      await released;
+      return text;
+    };
+    return { reached, release };
+  };
+  const withApp = compose + "  app:\n    image: node\n";
+
+  test("a dependency edited while the config's first analysis is reading it still re-lints it", async () => {
+    const fs = new MemFS({ "/w/.git/HEAD": "", "/w/compose.yml": compose, [PATH]: composeConfig });
+    const hold = holdFirstRead(fs, "compose.yml");
+    const p = (pair = lspPair({ fs }));
+    await p.initialize();
+    await p.open(PATH, composeConfig);
+    await hold.reached;
+    await p.open("/w/compose.yml", withApp);
+    // a reply can't overtake the didOpen before it, so the server has handled the edit
+    await p.request("dcx/roundTrip", {}).catch(() => {});
+    hold.release();
+    await p.settle();
+    const codes = (await p.diagnostics(PATH)).map((d) => d.code);
+    expect(codes).not.toContain("scenario/compose-service-not-found");
+  });
+
+  test("a file a later analysis starts reading, edited mid-read, still re-lints the config", async () => {
+    const other = composeConfig.replace("../compose.yml", "../other.yml");
+    const fs = new MemFS({
+      "/w/.git/HEAD": "",
+      "/w/compose.yml": withApp,
+      "/w/other.yml": compose,
+      [PATH]: composeConfig,
+    });
+    const hold = holdFirstRead(fs, "other.yml");
+    const p = (pair = lspPair({ fs }));
+    await p.initialize();
+    await p.open(PATH, composeConfig);
+    await p.diagnostics(PATH);
+    await p.change(PATH, { text: other });
+    await hold.reached;
+    await p.open("/w/other.yml", withApp);
+    await p.request("dcx/roundTrip", {}).catch(() => {});
+    hold.release();
+    await p.settle();
+    const codes = (await p.diagnostics(PATH)).map((d) => d.code);
+    expect(codes).not.toContain("scenario/compose-service-not-found");
+  });
+
   test("a document that isn't a file never touches the working copy's buffer", async () => {
     const p = start({ "/w/.git/HEAD": "", [PATH]: CLEAN });
     await p.initialize();
@@ -298,6 +396,27 @@ describe("review fixes", () => {
       textDocument: { uri: p.uriOf(PATH) },
     });
     expect((await p.diagnostics(PATH, 2)).map((d) => d.code)).toContain("schema/unknown-property");
+  });
+
+  test("run: onSave, saving a file an unsaved config edit now names re-lints that config", async () => {
+    const saved = '{ "build": { "dockerfile": "../Dockerfile" } }';
+    const p = start({
+      "/w/.git/HEAD": "",
+      "/w/Dockerfile": "FROM node\n",
+      "/w/docker/app.df": "FROM node\n",
+      [PATH]: saved,
+    });
+    await p.initialize({}, { run: "onSave" });
+    await p.open(PATH, saved);
+    await p.diagnostics(PATH);
+    await p.change(PATH, { text: saved.replace("../Dockerfile", "../docker/app.df") });
+    await p.open("/w/docker/app.df", "FROM node:22\n");
+    await p.settle();
+    const before = p.published.filter((d) => d.uri === p.uriOf(PATH)).length;
+    await p.client.sendNotification("textDocument/didSave", {
+      textDocument: { uri: p.uriOf("/w/docker/app.df") },
+    });
+    expect(await p.diagnostics(PATH, before + 1)).toBeDefined();
   });
 
   test("dispose stops analysis that's still pending", async () => {

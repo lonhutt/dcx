@@ -1,9 +1,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { DiskFS } from "./diskfs";
+import { MemFS } from "./memfs";
 import { OverlayFS } from "./overlayfs";
+import { RecordingFS } from "./recordingfs";
 import type { FileSystem } from "./vfs";
 
 // <root>/hello.txt, <root>/B.txt, <root>/_under.txt, <root>/sub/nested.txt,
@@ -184,4 +186,16 @@ describe("OverlayFS", () => {
       expect(await fs.readDir(mutRoot)).toEqual([]);
     });
   });
+});
+
+test("RecordingFS records every path it was asked about, found or not", async () => {
+  const fs = new RecordingFS(new MemFS({ "/w/a": "x", "/w/d/f": "y" }));
+  expect(await fs.readFile("/w/a")).toBe("x");
+  expect(await fs.stat("/w/missing")).toBeUndefined();
+  expect((await fs.readDir("/w/d")).map((e) => e.name)).toEqual(["f"]);
+  expect(await fs.realpath("/w/d/../a")).toBe(resolve("/w/a"));
+  await fs.readFile("/w/nope").catch(() => {});
+  expect([...fs.paths].sort()).toEqual(
+    ["/w/a", "/w/d", "/w/missing", "/w/nope"].map((p) => resolve(p)).sort(),
+  );
 });

@@ -25,6 +25,7 @@ import { ConfigResolver } from "../lintconfig/resolve";
 import type { Fetch } from "../net/http";
 import { LineIndex } from "../position/position";
 import { OverlayFS } from "../vfs/overlayfs";
+import { RecordingFS } from "../vfs/recordingfs";
 import type { FileSystem } from "../vfs/vfs";
 import { FIX_ALL_KIND, fixAllEdit, quickFixes, wantsFixAll } from "./actions";
 import { completions, hover } from "./assist";
@@ -112,25 +113,40 @@ export function startServer(
     brokenConfigs.clear();
   };
 
-  const lintText = async (path: string, signal?: AbortSignal) => {
+  const lintText = async (path: string, signal?: AbortSignal, fs: FileSystem = overlay) => {
     const config = await resolver.for(dirname(path));
     const more = await extra.forConfig(config);
     return (doc: ReturnType<typeof parse>) =>
-      analyze(doc, path, { fs: overlay, config, ...more, ...(signal && { signal }) }).then(
+      analyze(doc, path, { fs, config, ...more, ...(signal && { signal }) }).then(
         (r) => r.diagnostics,
       );
   };
 
-  const lintDoc = async (doc: TextDocument, signal?: AbortSignal) => {
+  const lintDoc = async (doc: TextDocument, signal?: AbortSignal, fs?: FileSystem) => {
     const path = pathOf(doc.uri);
-    return (await lintText(path, signal))(parse(path, doc.getText()));
+    return (await lintText(path, signal, fs))(parse(path, doc.getText()));
   };
+
+  // what each open config's last finished analysis read, so an edit elsewhere re-lints
+  // only the configs it can affect
+  const reads = new Map<string, ReadonlySet<string>>();
+  // and what a run still going has read so far, or an edit to a file it just started
+  // depending on would be missed until the next edit
+  const reading = new Map<string, RecordingFS>();
 
   const analysis = analyzer({
     connection,
     get: (uri) => documents.get(uri),
     async lint(doc, signal) {
-      const found = await lintDoc(doc, signal);
+      const recorder = new RecordingFS(overlay);
+      reading.set(doc.uri, recorder);
+      let found;
+      try {
+        found = await lintDoc(doc, signal, recorder);
+      } finally {
+        if (reading.get(doc.uri) === recorder) reading.delete(doc.uri);
+      }
+      if (!signal.aborted) reads.set(doc.uri, recorder.paths);
       for (const f of extra.failures()) {
         if (warned.has(f)) continue;
         warned.add(f);
@@ -181,6 +197,22 @@ export function startServer(
   const relintAll = (delayMs: number) => {
     for (const doc of documents.all())
       if (devcontainer(doc.uri)) analysis.schedule(doc.uri, delayMs);
+  };
+  // a config not analysed yet, or edited since (unsaved, with run: onSave), might
+  // depend on anything
+  const relintReaders = (path: string, delayMs: number) => {
+    const file = resolve(path);
+    for (const doc of documents.all()) {
+      if (!devcontainer(doc.uri)) continue;
+      const read = reads.get(doc.uri);
+      if (
+        !read ||
+        analysis.latest(doc.uri)?.version !== doc.version ||
+        read.has(file) ||
+        reading.get(doc.uri)?.paths.has(file)
+      )
+        analysis.schedule(doc.uri, delayMs);
+    }
   };
   // the explicit config and the user config can live anywhere, under any name
   const watchers = (): FileSystemWatcher[] => {
@@ -238,18 +270,20 @@ export function startServer(
     overlay.set(path, document.getText());
     if (!onType()) return;
     if (isDevcontainer(path)) analysis.schedule(document.uri, debounceMs);
-    else relintAll(debounceMs);
+    else relintReaders(path, debounceMs);
   });
   documents.onDidSave(({ document }) => {
     if (devcontainer(document.uri)) analysis.schedule(document.uri, 0);
-    else if (isLocal(document.uri) && !onType()) relintAll(0);
+    else if (isLocal(document.uri) && !onType()) relintReaders(pathOf(document.uri), 0);
   });
   documents.onDidClose(({ document }) => {
     if (!isLocal(document.uri)) return;
     const path = pathOf(document.uri);
     overlay.delete(path);
-    if (isDevcontainer(path)) analysis.close(document.uri);
-    else relintAll(debounceMs);
+    if (isDevcontainer(path)) {
+      analysis.close(document.uri);
+      reads.delete(document.uri);
+    } else relintReaders(path, debounceMs);
   });
 
   connection.onCodeAction(async ({ textDocument, range, context }) => {
