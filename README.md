@@ -179,7 +179,7 @@ the rule ID covers every rule. A directive that suppresses nothing is itself rep
 ### GitHub Actions
 
 ```yaml
-- uses: lonhutt/dcx@v0.3.0
+- uses: lonhutt/dcx@v0.3.1
   with:
     path: . # default
     online: false # default
@@ -192,7 +192,7 @@ SARIF; give the job `security-events: write`).
 
 ```yaml
 - repo: https://github.com/lonhutt/dcx
-  rev: v0.3.0
+  rev: v0.3.1
   hooks:
     - id: dcx
 ```
@@ -249,6 +249,30 @@ which it bundles. Settings: `dcx.enable`, `dcx.run` (`onType`, the default, or `
 `dcx.configPath`, and `dcx.trace.server` for logging the LSP traffic. Changing one
 restarts the server; so does **dcx: Restart Server**, which also brings it back after
 it's crashed more often than the client will retry on its own.
+
+### Neovim
+
+Neovim 0.11 or later. Install `dcx` so it's on your `PATH` (a binary from
+[Releases](https://github.com/lonhutt/dcx/releases), or `bun add -g @craftbuild/dcx`),
+then add this repo as a plugin; it ships `lsp/dcx.lua`. With lazy.nvim:
+
+```lua
+-- submodules = false skips the devcontainer-spec checkout, which only the tests need
+{ 'lonhutt/dcx', submodules = false, config = function() vim.lsp.enable('dcx') end }
+```
+
+Or skip the plugin: copy `lsp/dcx.lua` into `~/.config/nvim/lsp/` and call
+`vim.lsp.enable('dcx')`. It only attaches to `devcontainer.json` and
+`.devcontainer.json`, as long as their filetype is `json` or `jsonc`.
+
+The options are the extension's settings, passed as `init_options`:
+
+```lua
+vim.lsp.config('dcx', { init_options = { online = true, run = 'onSave' } })
+```
+
+Fix-all is a code action:
+`vim.lsp.buf.code_action({ context = { only = { 'source.fixAll.dcx' } }, apply = true })`.
 
 ### Language server
 
