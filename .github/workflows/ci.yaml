@@ -122,6 +122,41 @@ jobs:
       - run: xvfb-run -a bun run test:e2e
         working-directory: extensions/vscode
 
+  # lsp/dcx.lua in a real headless Neovim, at the 0.11 floor and the current release. The
+  # test job's runners have no nvim, so the suite skips there.
+  neovim:
+    name: neovim ${{ matrix.nvim }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        nvim: [v0.11.0, stable]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+
+      - run: bun install --frozen-lockfile
+
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: ${{ matrix.nvim }}
+
+      - uses: JohnnyMorganz/stylua-action@v4
+        if: matrix.nvim == 'stable'
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          version: latest
+          args: --check lsp test/neovim
+
+      - run: bun test test/neovim
+
   # Publishes the extension once main is green. Marketplace Trusted Publishing trusts this
   # workflow file in the marketplace environment, so there's no token to store or renew;
   # a merge that doesn't bump the version is a no-op.
@@ -186,7 +221,7 @@ jobs:
   build-release:
     name: build release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [test, check, build-smoke, vscode]
+    needs: [test, check, build-smoke, vscode, neovim]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
