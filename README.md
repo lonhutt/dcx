@@ -250,6 +250,29 @@ which it bundles. Settings: `dcx.enable`, `dcx.run` (`onType`, the default, or `
 restarts the server; so does **dcx: Restart Server**, which also brings it back after
 it's crashed more often than the client will retry on its own.
 
+### Zed
+
+Install **dcx** (`dcx-lsp`) from the extensions panel (until it's listed there, run
+**zed: install dev extension** on `extensions/zed` from a clone of this repo). It uses `dcx`
+from your `PATH` if it's there; otherwise it downloads the latest release (around 110 MB)
+and checks it against `SHA256SUMS` before running it.
+
+It starts for any JSONC or YAML file, and Dockerfiles and Compose files too if you have
+Zed's Dockerfile extension, so edits to a Compose file or Dockerfile re-lint the config that
+uses it; only `devcontainer.json` and `.devcontainer.json` get diagnostics. Settings go in `settings.json`:
+
+```jsonc
+{
+  "lsp": {
+    "dcx": {
+      // optional; skips the PATH lookup and download. Zed passes no arguments unless you list them
+      "binary": { "path": "/path/to/dcx", "arguments": ["serve", "--stdio"] },
+      "initialization_options": { "online": true, "run": "onSave" },
+    },
+  },
+}
+```
+
 ### Neovim
 
 Neovim 0.11 or later. Install `dcx` so it's on your `PATH` (a binary from

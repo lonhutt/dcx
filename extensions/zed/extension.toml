@@ -1,0 +1,17 @@
+id = "dcx-lsp"
+name = "dcx"
+version = "0.1.0"
+schema_version = 1
+authors = ["Lon Hutt"]
+description = "Lints devcontainer.json: typos, missing Dockerfiles, colliding mounts, and more."
+repository = "https://github.com/lonhutt/dcx"
+
+[language_servers.dcx]
+name = "dcx"
+languages = ["JSONC", "YAML", "Dockerfile", "Docker Compose"]
+
+[language_servers.dcx.language_ids]
+"JSONC" = "jsonc"
+"YAML" = "yaml"
+"Dockerfile" = "dockerfile"
+"Docker Compose" = "dockercompose"

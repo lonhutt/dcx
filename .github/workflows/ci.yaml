@@ -157,6 +157,25 @@ jobs:
 
       - run: bun test test/neovim
 
+  # Not a release gate; the Zed extension publishes by hand, through a PR to zed-industries/extensions.
+  zed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: extensions/zed
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+          components: clippy
+
+      - run: cargo test
+      - run: cargo clippy --target wasm32-wasip2 -- -D warnings
+      - run: cargo build --release --target wasm32-wasip2
+
   # Publishes the extension once main is green. Marketplace Trusted Publishing trusts this
   # workflow file in the marketplace environment, so there's no token to store or renew;
   # a merge that doesn't bump the version is a no-op.
