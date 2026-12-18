@@ -37,3 +37,7 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 # VS Code downloaded by the extension e2e test
 .vscode-test
 .superpowers/
+
+# Zed extension build output
+extensions/zed/target/
+extensions/zed/extension.wasm

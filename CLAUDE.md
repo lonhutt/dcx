@@ -13,12 +13,13 @@ Default to using Bun instead of Node.js.
 Every branch ships with a version bump. A merge to `main` publishes whatever
 version changed, and a branch without a bump publishes nothing.
 
-There are two version lines, bumped independently:
+There are three version lines, bumped independently:
 
-| Version   | File                             | Publishes                                                                                                     |
-| --------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| CLI       | `package.json`                   | GitHub Release `vX.Y.Z` (binaries), npm `@craftbuild/dcx`, and the Action and pre-commit hook through the tag |
-| Extension | `extensions/vscode/package.json` | VS Code Marketplace and Open VSX                                                                              |
+| Version   | File                                               | Publishes                                                                                                     |
+| --------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| CLI       | `package.json`                                     | GitHub Release `vX.Y.Z` (binaries), npm `@craftbuild/dcx`, and the Action and pre-commit hook through the tag |
+| Extension | `extensions/vscode/package.json`                   | VS Code Marketplace and Open VSX                                                                              |
+| Zed       | `extensions/zed/extension.toml` (and `Cargo.toml`) | Zed extension registry, through a PR to `zed-industries/extensions` (manual)                                  |
 
 When starting work on a branch:
 
